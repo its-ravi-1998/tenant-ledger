@@ -1,0 +1,9 @@
+- **Solved:** bulk files with bad rows, duplicates, past balances, audit trail, corrections, monthly summaries, limited support view. They share one append-only ledger, so solving them together was cheaper than separately.
+- **Tenant safety:** the firm comes only from the API key; every query filters on it; another firm's client returns the same 404 as an unknown one.
+- **Duplicates:** same `external_id` and data is a no-op; same id with different data is rejected; a different id with the same data is saved but flagged, because two equal payments can both be real.
+- **Corrections:** reversals keep the original effective date, so past balances become right; `known_at` rebuilds what we would have reported before the fix.
+- **Overdrafts and large amounts** are flagged, not blocked: the custodian has already moved the money, so refusing the row would make the ledger wrong.
+- **Risks:** "future date" is judged in UTC, so a firm ahead of UTC may see today's rows rejected for a few hours; reversal reasons are free text and could contain personal data; amounts sent as JSON floats are rejected.
+- **Skipped:** rate limiting (belongs in the gateway), key rotation and expiry, currency conversion, export, a workflow for closing flags, logging of reads and failed logins.
+- **At 100x load:** SQLite allows one writer at a time, so uploads from all firms queue. Move to PostgreSQL with row-level security and a lock per firm.
+- **Also at 100x:** balances and summaries add up entries on each request (about 0.06 s for a client with 100k entries); add monthly totals per client, updated in the same transaction. Large files should become background jobs.
