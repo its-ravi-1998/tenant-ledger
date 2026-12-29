@@ -77,3 +77,16 @@ def test_concurrent_reversals_only_one_wins(north, conn):
             lambda _: north.post(f"/transactions/{tx_id}/reverse", {"reason": "dup"}).status_code,
             range(8)))
     assert sorted(codes) == [201] + [409] * 7
+
+
+def test_negative_balance_flag_follows_the_order_inside_one_batch(north):
+    result = north.send(
+        tx("A", amount="50.00"), tx("B", "withdrawal", "50.00"), tx("C", "fee", "0.01"),
+        tx("D", "transfer", "10.00", "C-2", to_client_ref="C-1"), tx("E", "fee", "9.99"))
+    assert [r["flags"] for r in result["results"]] == [
+        [], [], ["negative_balance"], ["negative_balance"], []]
+
+
+def test_huge_ids_are_a_client_error_not_a_crash(north):
+    assert north.post(f"/transactions/{10**30}/reverse", {"reason": "typo"}).status_code == 422
+    assert north.get("/audit", after_id=10**30).status_code == 422

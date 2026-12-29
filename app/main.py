@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from datetime import date, datetime, timezone
 from typing import Annotated, Any
 
-from fastapi import Depends, FastAPI, Query, Request
+from fastapi import Depends, FastAPI, Path, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import AwareDatetime, BaseModel, Field
 
@@ -12,6 +12,7 @@ from .auth import Caller, get_conn, require
 from .db import init_db
 
 MAX_ROWS = 1000
+MAX_ID = 2**63 - 1  # largest integer SQLite can hold
 
 
 @asynccontextmanager
@@ -53,14 +54,14 @@ def post_batch(batch: Batch, caller: Caller = Depends(can_write), conn=Depends(g
 
 @app.post("/transactions/{tx_id}/reverse", status_code=201)
 def post_reversal(
-    tx_id: int, body: ReversalRequest,
+    tx_id: Annotated[int, Path(ge=1, le=MAX_ID)], body: ReversalRequest,
     caller: Caller = Depends(can_write), conn=Depends(get_conn),
 ):
     return ledger.reverse(conn, caller, tx_id, body.reason)
 
 
 Month = Annotated[str, Query(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")]
-AfterId = Annotated[int, Query(ge=0)]
+AfterId = Annotated[int, Query(ge=0, le=MAX_ID)]
 Limit = Annotated[int, Query(ge=1, le=500)]
 
 

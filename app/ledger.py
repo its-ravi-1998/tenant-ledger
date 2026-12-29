@@ -59,8 +59,30 @@ def same_content(existing: sqlite3.Row, row: Row) -> bool:
     )
 
 
-def find_flags(conn, firm_id: int, row: Row) -> list[str]:
-    """Must run before the row is inserted."""
+class RunningBalances:
+    """Current balances, read from the database once per client and then kept in memory.
+
+    Only safe inside write_tx: the write lock guarantees nobody else changes them.
+    """
+
+    def __init__(self, conn, firm_id: int):
+        self.conn, self.firm_id, self.cache = conn, firm_id, {}
+
+    def add(self, client_ref: str, currency: str, amount: int) -> int:
+        """Applies the amount and returns the new balance."""
+        key = (client_ref, currency)
+        if key not in self.cache:
+            self.cache[key] = self.conn.execute(
+                "SELECT COALESCE(SUM(amount_minor), 0) FROM entries "
+                "WHERE firm_id = ? AND client_ref = ? AND currency = ?",
+                (self.firm_id, client_ref, currency),
+            ).fetchone()[0]
+        self.cache[key] += amount
+        return self.cache[key]
+
+
+def find_flags(conn, firm_id: int, row: Row, balances: RunningBalances) -> list[str]:
+    """Must run exactly once per accepted row, before the row is inserted."""
     flags = []
     if row.amount_minor >= LARGE_AMOUNT[row.currency]:
         flags.append("large_amount")
@@ -76,20 +98,17 @@ def find_flags(conn, firm_id: int, row: Row) -> list[str]:
     if twin:
         flags.append("possible_duplicate")
 
-    if amount < 0:
-        before = conn.execute(
-            "SELECT COALESCE(SUM(amount_minor), 0) FROM entries "
-            "WHERE firm_id = ? AND client_ref = ? AND currency = ?",
-            (firm_id, client, row.currency),
-        ).fetchone()[0]
-        if before + amount < 0:
+    for client_ref, _, change in signed_entries(row):
+        if balances.add(client_ref, row.currency, change) < 0 and change < 0:
             flags.append("negative_balance")
     return flags
 
 
-def insert_transaction(conn, caller: Caller, row: Row) -> tuple[int, list[str]]:
+def insert_transaction(
+    conn, caller: Caller, row: Row, balances: RunningBalances
+) -> tuple[int, list[str]]:
     now = timestamp()
-    flags = find_flags(conn, caller.firm_id, row)
+    flags = find_flags(conn, caller.firm_id, row, balances)
     tx_id = conn.execute(
         "INSERT INTO transactions (firm_id, external_id, type, client_ref, to_client_ref, "
         "currency, amount_minor, effective_date, recorded_at, recorded_by) "
@@ -118,6 +137,7 @@ def ingest(conn, caller: Caller, raw_rows: list[Any]) -> dict:
     today = datetime.now(timezone.utc).date()
     results = []
     with write_tx(conn):
+        balances = RunningBalances(conn, caller.firm_id)
         for index, raw in enumerate(raw_rows):
             row, errors = validate_row(raw, today)
             result: dict[str, Any] = {"index": index}
@@ -131,7 +151,7 @@ def ingest(conn, caller: Caller, raw_rows: list[Any]) -> dict:
                 (caller.firm_id, row.external_id),
             ).fetchone()
             if existing is None:
-                tx_id, flags = insert_transaction(conn, caller, row)
+                tx_id, flags = insert_transaction(conn, caller, row, balances)
                 audit(conn, caller, "transaction.recorded", str(tx_id), {"flags": flags})
                 result.update(status="accepted", transaction_id=tx_id, flags=flags)
             elif same_content(existing, row):
