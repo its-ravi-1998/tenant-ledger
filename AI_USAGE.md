@@ -9,6 +9,3 @@
 - Very large ids in the URL would have been too big for SQLite and caused a server error. They now return 422, with a test.
 - A test helper was dropping query parameters, so one isolation test failed for the wrong reason. The helper was fixed.
 - The tests were checked by breaking the code on purpose: weaker locking, a missing firm filter in two places, and a wrong sign on reversals. Tests failed each time.
-
-**My review**
-- TODO (Ravi): what I checked, changed or rejected myself.
