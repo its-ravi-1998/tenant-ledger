@@ -6,7 +6,7 @@ from typing import Any
 
 from .auth import Caller
 from .db import write_tx
-from .validation import Row, format_amount, validate_row
+from .validation import Row, validate_row
 
 # Amounts (in minor units) at or above these are flagged for a human, never blocked.
 LARGE_AMOUNT = {

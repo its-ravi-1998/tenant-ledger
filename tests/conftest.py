@@ -13,7 +13,7 @@ class Firm:
         self.client, self.keys = client, keys
 
     def get(self, url, role="reader", **params):
-        return self.client.get(url, params=params, headers={"X-API-Key": self.keys[role]})
+        return self.client.get(url, params=params or None, headers={"X-API-Key": self.keys[role]})
 
     def post(self, url, body, role="writer"):
         return self.client.post(url, json=body, headers={"X-API-Key": self.keys[role]})
